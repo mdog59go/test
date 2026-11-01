@@ -140,8 +140,13 @@
       color: #facc15;
     }
 
-    #recalibrate-btn {
+    .hud-btn-group {
+      display: flex;
+      gap: 8px;
       pointer-events: auto;
+    }
+
+    .hud-btn {
       background: rgba(30, 41, 59, 0.9);
       color: #e2e8f0;
       border: 1px solid rgba(56, 189, 248, 0.6);
@@ -154,7 +159,7 @@
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
     }
 
-    #recalibrate-btn:active, #recalibrate-btn:hover {
+    .hud-btn:active, .hud-btn:hover {
       background: rgba(56, 189, 248, 0.28);
       transform: translateY(-1px);
     }
@@ -349,6 +354,10 @@
       .hud-value {
         font-size: 16px;
       }
+      .hud-btn {
+        padding: 8px 10px;
+        font-size: 12px;
+      }
     }
   </style>
 </head>
@@ -419,7 +428,10 @@
         <span class="hud-value score" id="hud-score">0</span>
       </div>
     </div>
-    <button id="recalibrate-btn" title="請將平板垂直地面拿好，點擊設為第5格正中央">垂直中心歸零</button>
+    <div class="hud-btn-group">
+      <button id="invert-x-btn" class="hud-btn" title="切換左右平移方向">⇄ 左右反轉</button>
+      <button id="recalibrate-btn" class="hud-btn" title="請將平板垂直地面拿好，點擊設為第5格正中央">垂直中心歸零</button>
+    </div>
   </div>
 
   <!-- 得分 Good! 動畫字樣 -->
@@ -598,7 +610,7 @@
       totalBalls: 30,          // 一共 30 顆籃球
       courtSize: 8,            // 8 x 8 公尺球場
       gridZ: 1.65,             // 九宮格平面 Z 座標
-      cameraZ: 2.65,           // 攝影機 Z 座標 (與九宮格距離 1.0 公尺，配合 FOV 使畫面剛好只看得到九宮格的 2/3)
+      cameraZ: 2.65,           // 攝影機 Z 座標 (與九宮格距離 1.0 公尺，使畫面只看得到九宮格的 2/3)
       gridCenterY: 1.45,       // 九宮格中心高度 Y
       cellSize: 0.5,           // 每格 50cm x 50cm (0.5m)，九宮格總寬高為 1.5m x 1.5m
       visibleGridRatio: 2 / 3, // 畫面只看得到九宮格的 2/3 (即 1.0m 視野寬高)
@@ -629,6 +641,8 @@
       motionOffsetY: 0,
       motionVelX: 0,
       motionVelY: 0,
+      // 左右方向修正倍率 (預設 1 為已修正方向，點擊「左右反轉」可切換為 -1)
+      invertX: 1,
       // 鍵盤狀態
       keys: { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowLeft: false, ArrowDown: false, ArrowRight: false }
     };
@@ -653,7 +667,6 @@
       const totalGridSpan = GAME_CONFIG.cellSize * 3;             // 1.5m
       const targetVisibleSpan = totalGridSpan * GAME_CONFIG.visibleGridRatio; // 1.0m (九宮格的 2/3)
 
-      // 若為橫向螢幕，讓較長邊或平均視野控制在約 1.0m~1.1m，確保無論橫放直放都只看得到九宮格的 2/3
       let targetVisibleHeight = targetVisibleSpan;
       if (aspect > 1.0) {
         targetVisibleHeight = targetVisibleSpan / Math.sqrt(aspect);
@@ -1020,13 +1033,11 @@
     function refreshGridVisuals() {
       state.selectedCellIndex = computeSelectedCellIndex(camera.position.x, camera.position.y);
 
-      // 找出距離玩家最近的一顆飛行中籃球的目標格
       const frontBall = activeBalls.length > 0 ? activeBalls[0] : null;
       const targetIdx = frontBall ? frontBall.targetCell.index : -1;
 
       const isSameCell = (targetIdx !== -1 && state.selectedCellIndex === targetIdx);
 
-      // 更新中央手套下方的選格徽章與發光狀態
       if (isSameCell) {
         gloveBadgeEl.textContent = `已對準來球：第 ${state.selectedCellIndex + 1} 格！`;
         gloveBadgeEl.style.borderColor = '#facc15';
@@ -1049,25 +1060,21 @@
         const isGloveSelected = (cell.index === state.selectedCellIndex);
 
         if (isGloveSelected && isTargetedByAnyBall) {
-          // 手套選中格與球彈向格「同一格」：高亮金綠色
           cell.mesh.material.color.setHex(0x4ade80);
           cell.mesh.material.opacity = 0.42;
           cell.edgeLines.material.color.setHex(0xfacc15);
           cell.edgeLines.material.opacity = 1.0;
         } else if (isTargetedByAnyBall) {
-          // 球彈向的目標格：高亮橘黃色
           cell.mesh.material.color.setHex(0xfbbf24);
           cell.mesh.material.opacity = 0.28;
           cell.edgeLines.material.color.setHex(0xfbbf24);
           cell.edgeLines.material.opacity = 0.95;
         } else if (isGloveSelected) {
-          // 目前手套碰到的格子：高亮翠綠色
           cell.mesh.material.color.setHex(0x4ade80);
           cell.mesh.material.opacity = 0.22;
           cell.edgeLines.material.color.setHex(0x4ade80);
           cell.edgeLines.material.opacity = 0.95;
         } else {
-          // 一般未選中格
           cell.mesh.material.color.setHex(0x38bdf8);
           cell.mesh.material.opacity = 0.08;
           cell.edgeLines.material.color.setHex(0x7dd3fc);
@@ -1112,7 +1119,7 @@
       const bounceT = 0.50;
       const bounceZ = -0.55;
       const bounceX = targetCell.center.x * 0.5;
-      const flightDuration = 2.05; // 從發球到抵達九宮格平面的時間
+      const flightDuration = 2.05;
 
       activeBalls.push({
         mesh: ballMesh,
@@ -1162,7 +1169,6 @@
     // 核心判定：當球抵達九宮格接球區時，只要「手套碰到的格子」與「球彈向的格子」同一格就算接到！
     function checkSameCellCatch(ball) {
       const pos = ball.mesh.position;
-      // 當球飛抵九宮格平面 (gridZ = 1.65) 至手套前方區間 (1.60m ~ 2.25m) 時進行判定
       if (pos.z >= GAME_CONFIG.gridZ - 0.05 && pos.z <= GAME_CONFIG.cameraZ - 0.35) {
         if (state.selectedCellIndex === ball.targetCell.index) {
           return true;
@@ -1172,7 +1178,7 @@
     }
 
     /**************************************************************
-     * 8. 平板「垂直地面握持」感測系統 (無萬向鎖四元數 + 垂直平面線性位移)
+     * 8. 平板「垂直地面握持」感測系統 (已修正左右移動方向)
      **************************************************************/
     const _zee = new THREE.Vector3(0, 0, 1);
     const _euler = new THREE.Euler();
@@ -1189,7 +1195,7 @@
       return THREE.MathUtils.degToRad(angle);
     }
 
-    // 將 DeviceOrientation 轉為無 Gimbal Lock 的 3D 四元數，完美支援平板垂直地面 (beta ≈ 90°)
+    // 將 DeviceOrientation 轉為無 Gimbal Lock 的 3D 四元數，支援平板垂直地面 (beta ≈ 90°)
     function setObjectQuaternion(quaternion, alpha, beta, gamma, orient) {
       _euler.set(beta, alpha, -gamma, 'YXZ');
       quaternion.setFromEuler(_euler);
@@ -1216,7 +1222,7 @@
       updateTargetFromSensors();
     }
 
-    // 結合垂直平面移動加速度 (devicemotion)，讓學生在垂直平面直接上下左右平移平板也能靈敏反應
+    // 結合垂直平面移動加速度 (devicemotion)，修正左右加速度正負號
     function handleMotion(event) {
       if (!state.isPlaying) return;
       const acc = event.acceleration;
@@ -1226,15 +1232,14 @@
       const cosO = Math.cos(orient);
       const sinO = Math.sin(orient);
 
-      // 將設備座標系的線性加速度轉為螢幕平面上的 X (左右) 與 Y (上下)
       const ax = acc.x * cosO - acc.y * sinO;
       const ay = acc.x * sinO + acc.y * cosO;
 
       const dt = 0.016;
-      if (Math.abs(ax) > 0.15) state.motionVelX += -ax * dt * 0.45;
+      // 修正：將原本相反的 -ax 改為 +ax
+      if (Math.abs(ax) > 0.15) state.motionVelX += ax * dt * 0.45;
       if (Math.abs(ay) > 0.15) state.motionVelY += -ay * dt * 0.45;
 
-      // 阻尼衰減防漂移
       state.motionVelX *= 0.88;
       state.motionVelY *= 0.88;
 
@@ -1243,15 +1248,12 @@
     }
 
     function updateTargetFromSensors() {
-      // 計算目前平板相對於「垂直地面初始中心」的局部變化四元數
       const relQuat = state.calibQuat.clone().invert().multiply(state.currentQuat);
-
-      // 將平板法向量投影至垂直九宮格平面
       const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(relQuat);
 
-      // 靈敏度：在垂直平面移動/微傾約 ±18 度即可平滑橫跨左、中、右三格与上、中、下三格
-      const maxPlanarSpan = GAME_CONFIG.cellSize * 1.15; // ±0.575m (涵蓋全部 9 格中心 ±0.5m)
-      const sensorX = (-dir.x / 0.31) * maxPlanarSpan + state.motionOffsetX;
+      const maxPlanarSpan = GAME_CONFIG.cellSize * 1.15;
+      // 修正：將原本相反的 -dir.x 改為 +dir.x，並支援 invertX 快速切換
+      const sensorX = ((dir.x / 0.31) * maxPlanarSpan + state.motionOffsetX) * state.invertX;
       const sensorY = (dir.y / 0.31) * maxPlanarSpan + state.motionOffsetY;
 
       state.targetCamX = sensorX;
@@ -1278,8 +1280,15 @@
       recalibrateGyro();
     });
 
+    document.getElementById('invert-x-btn').addEventListener('click', (e) => {
+      state.invertX *= -1;
+      e.currentTarget.textContent = state.invertX === 1 ? '⇄ 左右反轉' : '⇄ 左右已反轉';
+      if (state.hasDeviceOrientation) {
+        updateTargetFromSensors();
+      }
+    });
+
     function clampTargetCamera() {
-      // 限制平移範圍在九宮格各格中心附近 (±0.56m)，確保邊緣格可移到畫面中央，且平時只看得到 2/3 九宮格
       const limit = GAME_CONFIG.cellSize * 1.12;
       state.targetCamX = THREE.MathUtils.clamp(state.targetCamX, -limit, limit);
       state.targetCamY = THREE.MathUtils.clamp(
@@ -1356,7 +1365,6 @@
     }
 
     async function requestSensorPermissions() {
-      // 請求 DeviceOrientation 權限 (iOS 13+)
       if (typeof DeviceOrientationEvent !== 'undefined' &&
           typeof DeviceOrientationEvent.requestPermission === 'function') {
         try {
@@ -1371,7 +1379,6 @@
         window.addEventListener('deviceorientation', handleOrientation);
       }
 
-      // 請求 DeviceMotion 權限 (iOS 13+)
       if (typeof DeviceMotionEvent !== 'undefined' &&
           typeof DeviceMotionEvent.requestPermission === 'function') {
         try {
@@ -1533,7 +1540,7 @@
               sound.playBounce();
               createBounceRing(b.bouncePos.x, b.bouncePos.z);
             }
-            // 第二段：從地面彈跳點必定彈向目標九宮格中心 (u = 1 時正中該格中心)
+            // 第二段：從地面彈跳點必定彈向目標九宮格中心
             const u = (t - b.bounceT) / (1 - b.bounceT);
             b.mesh.position.z = THREE.MathUtils.lerp(b.bouncePos.z, b.gridTargetPos.z, u);
 
@@ -1542,7 +1549,6 @@
               const arc = Math.sin(u * (Math.PI / 2));
               b.mesh.position.y = b.bouncePos.y + (b.gridTargetPos.y - b.bouncePos.y) * arc;
             } else {
-              // 通過九宮格後保持在該格正中心軸線飛行
               b.mesh.position.x = b.gridTargetPos.x;
               b.mesh.position.y = b.gridTargetPos.y;
             }
